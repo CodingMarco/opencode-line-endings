@@ -1,62 +1,12 @@
 import type { Plugin } from "@opencode-ai/plugin"
-import { parse } from "editorconfig"
-import fs from "fs"
-import path from "path"
-
-type LineEnding = "lf" | "crlf"
-
-function toLF(text: string): string {
-  return text.replaceAll("\r\n", "\n")
-}
-
-function toCRLF(text: string): string {
-  return toLF(text).replaceAll("\n", "\r\n")
-}
-
-function convert(text: string, ending: LineEnding): string {
-  if (ending === "crlf") return toCRLF(text)
-  return toLF(text)
-}
-
-const BINARY = new Set([
-  ".exe", ".dll", ".bin", ".so", ".dylib", ".o", ".a", ".lib",
-  ".zip", ".tar", ".gz", ".bz2", ".7z", ".rar", ".xz",
-  ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico",
-  ".tif", ".tiff", ".avif", ".heic", ".svg",
-  ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-  ".woff", ".woff2", ".ttf", ".otf", ".eot",
-  ".mp3", ".mp4", ".wav", ".avi", ".mov", ".mkv", ".webm",
-  ".flac", ".ogg", ".aac",
-  ".sqlite", ".db", ".wasm",
-])
-
-function binary(file: string): boolean {
-  return BINARY.has(path.extname(file).toLowerCase())
-}
+import { binary, convert, lineEndings } from "./line-endings.ts"
 
 const SERVICE = "line-endings"
 
 const plugin: Plugin = async (ctx) => {
-  const cache = new Map()
+  const { abs, resolve, normalize } = lineEndings(ctx.directory)
   const log = (level: "debug" | "info" | "warn" | "error", message: string, extra?: Record<string, unknown>) =>
     ctx.client.app.log({ body: { service: SERVICE, level, message, extra } })
-
-  async function resolve(file: string): Promise<LineEnding> {
-    const env = process.env.OPENCODE_LINE_ENDINGS?.toLowerCase()
-    if (env === "lf" || env === "crlf") return env
-
-    try {
-      const config = await parse(file, { cache })
-      if (config.end_of_line === "lf") return "lf"
-      if (config.end_of_line === "crlf") return "crlf"
-    } catch {}
-
-    return "crlf"
-  }
-
-  function abs(file: string): string {
-    return path.isAbsolute(file) ? file : path.resolve(ctx.directory, file)
-  }
 
   const env = process.env.OPENCODE_LINE_ENDINGS?.toLowerCase()
   const source = (env === "lf" || env === "crlf") ? "env" : "editorconfig/default"
@@ -102,11 +52,8 @@ const plugin: Plugin = async (ctx) => {
       if (!file || binary(file)) return
 
       try {
-        const ending = await resolve(file)
-        const content = await fs.promises.readFile(file, "utf-8")
-        const converted = convert(content, ending)
-        if (content !== converted) {
-          await fs.promises.writeFile(file, converted, "utf-8")
+        const ending = await normalize(file)
+        if (ending) {
           await log("debug", `normalized full file -> ${ending}`, { file })
         }
       } catch {}

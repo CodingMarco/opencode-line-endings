@@ -19,12 +19,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '18.20.0'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           cache: npm
 
       - run: npm ci
       - run: npm run build
+      - run: npm test
 
       - name: Verify version matches tag
         run: |

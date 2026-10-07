@@ -6,7 +6,8 @@
     "moduleResolution": "bundler",
     "esModuleInterop": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["index.ts"]
+  "include": ["index.ts", "server.ts", "line-endings.ts", "test/**/*.ts"]
 }
