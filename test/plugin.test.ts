@@ -35,8 +35,8 @@ async function host(directory: string) {
       },
     },
   } as unknown as Context)
-  async function after(tool: string, input: unknown, output: unknown, status = "completed") {
-    await hooks.get("execute.after")!({ tool, input, status, result: { output } } as Event)
+  async function after(tool: string, input: unknown, result: { output?: unknown; metadata?: unknown } = {}, status = "completed") {
+    await hooks.get("execute.after")!({ tool, input, status, result } as Event)
   }
   return { hooks, cleanup, after }
 }
@@ -49,7 +49,7 @@ test("package resolves distinct v1 and v2 entry points", () => {
   assert.equal(typeof plugin.setup, "function")
 })
 
-test("v2 normalizes patch adds, updates and move destinations after formatting", () => fixture(async (directory) => {
+test("v2 normalizes patch destinations from file metadata after formatting", () => fixture(async (directory) => {
   const { after } = await host(directory)
   const added = path.join(directory, "added.txt")
   const updated = path.join(directory, "updated.txt")
@@ -57,15 +57,21 @@ test("v2 normalizes patch adds, updates and move destinations after formatting",
   await fs.writeFile(added, "one\ntwo\n")
   await fs.writeFile(updated, "\uFEFFbefore\r\nnew\nafter\r\n")
   await fs.writeFile(moved, "formatted\n")
-  await after("patch", { patchText: "unused" }, { applied: [
-    { type: "add", target: added },
-    { type: "update", target: updated },
-    { type: "update", target: moved },
-    { type: "delete", target: path.join(directory, "deleted.txt") },
-  ] })
+  await after("patch", { patchText: "unused" }, {
+    output: {},
+    metadata: { files: [
+      { file: "added.txt", status: "added" },
+      { file: "updated.txt", status: "modified" },
+      { file: "moved-from.txt", status: "modified" },
+      { file: "moved.txt", status: "modified" },
+      { file: "deleted.txt", status: "deleted" },
+    ] },
+  })
   assert.equal(await fs.readFile(added, "utf8"), "one\r\ntwo\r\n")
   assert.equal(await fs.readFile(updated, "utf8"), "\uFEFFbefore\r\nnew\r\nafter\r\n")
   assert.equal(await fs.readFile(moved, "utf8"), "formatted\r\n")
+  await assert.rejects(fs.access(path.join(directory, "moved-from.txt")), { code: "ENOENT" })
+  await assert.rejects(fs.access(path.join(directory, "deleted.txt")), { code: "ENOENT" })
 }))
 
 test("v2 respects per-file EditorConfig and environment overrides", () => fixture(async (directory) => {
@@ -75,14 +81,14 @@ test("v2 respects per-file EditorConfig and environment overrides", () => fixtur
   const command = path.join(directory, "file.cmd")
   await fs.writeFile(text, "one\r\ntwo\r\n")
   await fs.writeFile(command, "one\ntwo\n")
-  await after("patch", {}, { applied: [
+  await after("patch", {}, { output: { applied: [
     { type: "update", target: text },
     { type: "add", target: command },
-  ] })
+  ] } })
   assert.equal(await fs.readFile(text, "utf8"), "one\ntwo\n")
   assert.equal(await fs.readFile(command, "utf8"), "one\r\ntwo\r\n")
   process.env.OPENCODE_LINE_ENDINGS = "CRLF"
-  await after("edit", { path: "file.txt" }, { files: [] })
+  await after("edit", { path: "file.txt" })
   assert.equal(await fs.readFile(text, "utf8"), "one\r\ntwo\r\n")
 }))
 
